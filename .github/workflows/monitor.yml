@@ -1,0 +1,83 @@
+name: Uptime Monitor
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: uptime-monitor
+  cancel-in-progress: false
+
+permissions: {}
+jobs:
+  monitor:
+    if: github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      code: ${{ steps.run.outputs.code }}
+      publish: ${{ steps.run.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install --only-binary=':all:' -r requirements.txt
+      - run: bash scripts/state.sh
+      - name: Restore report history
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if ! bash scripts/history.sh; then
+            echo "HISTORY_UNAVAILABLE=true" >> "$GITHUB_ENV"
+          fi
+      - name: Check services and save transitions
+        id: run
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
+        run: |
+          code=0
+          python monitor.py --persist >"$RUNNER_TEMP/results" || code=$?
+          cat "$RUNNER_TEMP/results"
+          sed 's/^/    /' "$RUNNER_TEMP/results" >> "$GITHUB_STEP_SUMMARY"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [[ -s public/index.html && -s history/history.json ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: steps.run.outputs.publish == 'true'
+        with:
+          name: monitor-history
+          path: history/history.json
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-pages-artifact@v4
+        if: steps.run.outputs.publish == 'true'
+        with:
+          path: public
+  result:
+    needs: monitor
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          CODE: ${{ needs.monitor.outputs.code }}
+        run: exit "${CODE:-2}"
+  publish:
+    needs: monitor
+    if: needs.monitor.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deploy

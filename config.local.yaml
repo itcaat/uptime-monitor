@@ -1,0 +1,8 @@
+checks:
+  - id: website
+    type: http
+    url: http://127.0.0.1:8080
+  - id: orders
+    type: tcp
+    host: 127.0.0.1
+    port: 8080

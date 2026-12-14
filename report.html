@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>$title · Доступность</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f6f9;--paper:white;--ink:#17243c;--sub:#55667f;--line:#dfe5ec;--ok:#118067;--block:#39b497;--bad:#ba3546;--tint:#fff1f1;--mix:#e3a243}
+@media(prefers-color-scheme:dark){:root{--bg:#101822;--paper:#192433;--ink:#f3f6fa;--sub:#b1bfd3;--line:#314159;--ok:#5dd3b3;--block:#38af93;--bad:#ff8490;--tint:#37242f;--mix:#e9b65a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(980px,94%);margin:32px auto 70px}header,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin-bottom:26px}header b{font-size:21px;letter-spacing:-.6px}small,footer,.sub{color:var(--sub);font-size:13px}h1,h2,p{margin:0}h1{font-size:clamp(22px,4vw,30px);letter-spacing:-.8px}h2{font-size:18px;overflow-wrap:anywhere}
+article,section{padding:22px 26px;background:var(--paper);border:1px solid var(--line);border-radius:16px;margin:14px 0}
+section{background:var(--tint);border-color:transparent}section.good{background:var(--paper)}.bad{color:var(--bad)}.good{color:var(--ok)}
+.label{font-size:11px;letter-spacing:1.2px;font-weight:650;text-transform:uppercase}.bars{display:flex;gap:2px;margin:16px 0 5px}.bars i{height:30px;flex:1;background:var(--line);border-radius:2px}.bars i.ok{background:var(--block)}.bars i.error{background:var(--bad)}.bars i.mixed{background:var(--mix)}
+.bars i:hover{outline:2px solid var(--ink)}.grid{display:grid;grid-template-columns:repeat(4,1fr) 2fr;gap:12px;align-items:center;margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
+strong{font-size:18px;display:block}svg{display:block;width:100%;height:40px}details{margin-top:16px}summary{cursor:pointer;color:var(--sub)}details p{padding:8px 0;border-bottom:1px solid var(--line)}
+footer{margin-top:20px}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:currentColor;margin-right:8px}
+@media(max-width:670px){main{margin-top:18px}article,section{padding:16px}.grid{grid-template-columns:1fr 1fr}.graph{grid-column:span 2}.bars{gap:1px}.bars i{height:22px}}
+</style>
+<main><header><b>$title <span class="sub"> / Доступность</span></b><small>$badge<time></time></small></header>
+<noscript>Для просмотра графиков включите JavaScript.</noscript>
+<section id="overview"></section>
+<div class="row sub"><span>Доля успешных проверок · UTC</span><span>Зелёный — все успешны · Жёлтый — часть · Красный — ни одной · Серый — нет данных</span></div>
+<div id="cards"></div>
+<footer>Процент рассчитан по выполненным проверкам. Пропущенные запуски не учитываются.<span>Uptime Monitor</span></footer></main>
+<script>
+const data=$data, now=data.At, day=86400, list=data.Cards||[], latest=x=>x.Points.at(-1)
+const stamp=t=>new Date(t*1000).toISOString().slice(0,16).replace('T',' ')
+const pct=ps=>ps.length?(100*ps.reduce((a,p)=>a+p[2],0)/ps.length).toFixed(2)+'%':'—'
+const node=(parent,tag,text='',cls='')=>{let el=document.createElement(tag);el.className=cls;el.textContent=text;parent.append(el);return el}
+document.querySelector('time').textContent=stamp(now)+' UTC'
+function overview(){
+ const box=document.querySelector('#overview'), n=list.length, down=list.filter(c=>latest(c)[3]).length
+ const stale=!data.Demo&&Date.now()/1000-now>900
+ box.replaceChildren()
+ const msg=stale?'Данные устарели':!n?'Нет публичных сервисов':!down?'Нет открытых инцидентов':down===n?'Инциденты на всех сервисах':'Часть сервисов недоступна'
+ box.className=down||stale?'bad':'good'
+ node(box,'div',stale?'Проверьте расписание':'Состояние сервисов','label')
+ node(box,'h1',msg)
+ const points=list.flatMap(c=>c.Points.filter(p=>p[0]>=now-day))
+ node(box,'p','Открытых инцидентов: '+down+' из '+n+' · Успешных проверок за сутки: '+pct(points),'sub')
+}
+overview();setInterval(overview,60000)
+for(const card of list){
+ const ps=card.Points,last=latest(card),active=last[3]
+ const el=node(document.querySelector('#cards'),'article'), row=node(el,'div','','row')
+ const title=node(row,'h2',card.Name)
+ node(title,'small','  '+card.Kind.toUpperCase())
+ node(row,'b',active?'●  Инцидент открыт':last[2]?'●  Доступен':'●  Ошибка проверки',active||!last[2]?'bad':'good')
+ node(el,'small','Последняя проверка '+stamp(last[0])+' · '+(last[2]?last[1]+' мс':'ошибка'))
+ let days=new Map()
+ for(const p of ps){const key=Math.floor(p[0]/day);if(!days.has(key))days.set(key,[]);days.get(key).push(p)}
+ const bars=node(el,'div','','bars')
+ for(let d=Math.floor(now/day)-data.Days+1;d<=Math.floor(now/day);d++){
+ const set=days.get(d)||[],ok=set.filter(p=>p[2]).length
+ const tip=stamp(d*day).slice(0,10)+' · '+pct(set)+' ('+ok+'/'+set.length+')'
+ const bar=node(bars,'i','',!set.length?'':!ok?'error':ok===set.length?'ok':'mixed')
+ bar.title=tip;bar.setAttribute('aria-label',tip)
+ }
+ const axis=node(el,'div','','row sub');node(axis,'span',stamp(now-(data.Days-1)*day).slice(0,10));node(axis,'span','Сегодня')
+ const grid=node(el,'div','','grid')
+ for(const d of [1,7,30,90]){
+ const set=ps.filter(p=>p[0]>=now-day*d)
+ const cell=node(grid,'div');node(cell,'small',d===1?'24 часа':d+' дн.');node(cell,'strong',d<=data.Days?pct(set):'—')
+ }
+ const graph=node(grid,'div','','graph')
+ node(graph,'small','Время ответа · 24 ч · мс')
+ const samples=ps.filter(p=>p[0]>=now-day&&p[2])
+ const max=samples.reduce((m,p)=>Math.max(m,p[1]),1)
+ if(samples.length)graph.firstChild.textContent+=' · пик '+max
+const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+ svg.setAttribute('viewBox','0 0 288 42');svg.setAttribute('preserveAspectRatio','none')
+ for(const [t,ms] of samples){
+ const x=(t-now+day)/300
+ const line=document.createElementNS(svg.namespaceURI,'path')
+ line.setAttribute('d','M'+x+' 41v-'+Math.max(1,ms*39/max));line.setAttribute('stroke','var(--block)')
+ const tip=document.createElementNS(svg.namespaceURI,'title');tip.textContent=stamp(t)+' · '+ms+' мс';line.append(tip);svg.append(line)
+ }
+ graph.append(svg)
+ const incidents=[];let start=0
+ for(const p of ps){if(start&&start!==p[3])incidents.push([start,p[0]]);start=p[3]}
+ if(start)incidents.push([start,0])
+ const log=node(el,'details');node(log,'summary','Инциденты за период · '+incidents.length)
+ for(const [a,b] of incidents.reverse())node(log,'p',stamp(a)+' — '+(b?stamp(b):'продолжается')+' · '+Math.floor(((b||now)-a)/60)+' мин')
+}
+</script></html>

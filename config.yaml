@@ -1,0 +1,21 @@
+settings:
+  timeout: 5s
+  failure_threshold: 3
+  recovery_threshold: 1
+  fail_on: incident
+report:
+  enabled: true
+  title: "DevOps Brain"
+  history_days: 90
+checks:
+  - id: article
+    name: Статья об Uptime Monitor
+    type: http
+    url: https://devopsbrain.ru/posts/2026-12-14-sdd-uptime-monitor/
+    public: true
+  - id: https-port
+    name: Порт HTTPS
+    type: tcp
+    host: devopsbrain.ru
+    port: 443
+    public: true
